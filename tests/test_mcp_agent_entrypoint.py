@@ -18,18 +18,9 @@ from tests.test_graph import _build_adapters
 
 def _invoke(server: server_module.MCPServer, arguments: dict) -> AskCategoryInsightsOutput:
     result = asyncio.run(server.call_tool("ask_category_insights", arguments))
-    # The SDK can return structured content directly, together with text
-    # content, or inside a CallToolResult.
-    if isinstance(result, tuple):
-        result = result[1]
-    if isinstance(result, AskCategoryInsightsOutput):
-        return result
-    structured = getattr(result, "structuredContent", None)
-    if structured is not None:
-        return AskCategoryInsightsOutput.model_validate(structured)
-    if isinstance(result, list):
-        return AskCategoryInsightsOutput.model_validate_json(result[0].text)
-    return AskCategoryInsightsOutput.model_validate(result)
+    assert not result.is_error, result.content
+    assert result.structured_content is not None
+    return AskCategoryInsightsOutput.model_validate(result.structured_content)
 
 
 def test_mcp_matches_direct_agent_answer(
