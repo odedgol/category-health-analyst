@@ -21,8 +21,11 @@ layer. Full rationale in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 The agent calls the same MCP `Command` classes `mcp_server.server` exposes
 directly, in-process — it doesn't go over the MCP transport to talk to
-its own tools. `mcp_server.server` stays runnable standalone for external
-MCP clients (Claude Desktop, the MCP inspector).
+its own tools. The standalone MCP server exposes `ask_category_insights`,
+which runs the same complete LangGraph pipeline as Streamlit, plus the
+six existing direct tools for callers that already know the structured
+operation they need. Natural-language requests should use the full-agent
+tool, not bypass its resolution and clarification steps.
 
 ## Setup
 
@@ -69,6 +72,16 @@ inspector) rather than the chat UI:
 ```bash
 uv run python -m category_insights.mcp_server.server
 ```
+
+The preferred MCP tool for natural-language requests is
+`ask_category_insights(question, history=None)`. It returns the answer,
+a `clarification_required` flag, and the same structured metric series,
+comparisons or snapshot used by Streamlit. If clarification is required,
+relay its text to the user, then call the tool with the user's reply and
+the prior user/assistant messages (oldest first). Both entry points use
+the last six preceding messages. History belongs to the caller; the MCP
+server does not keep a shared conversation. The six low-level tools
+remain available for structured requests and intentionally bypass the graph.
 
 ## Tests and linting
 
