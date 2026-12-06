@@ -23,6 +23,7 @@ from category_insights.mcp_server.tools import ListCategoriesCommand, ListCatego
 from category_insights.metrics import get_metric
 from category_insights.settings import Settings
 
+
 @st.cache_resource
 def _load_adapters() -> AdapterBundle:
     return build_adapters(Settings())
