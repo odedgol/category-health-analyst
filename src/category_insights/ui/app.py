@@ -17,15 +17,11 @@ import pandas as pd
 import streamlit as st
 
 from category_insights.agent.category_resolution import build_default_handlers
-from category_insights.agent.graph import AnswerResult, answer_question
+from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, answer_question
 from category_insights.bootstrap import AdapterBundle, build_adapters
 from category_insights.mcp_server.tools import ListCategoriesCommand, ListCategoriesInput
 from category_insights.metrics import get_metric
 from category_insights.settings import Settings
-
-_HISTORY_TURNS = 6
-"""How many prior chat messages to feed back into intent extraction as context."""
-
 
 @st.cache_resource
 def _load_adapters() -> AdapterBundle:
@@ -132,7 +128,9 @@ def main() -> None:
     # so a short reply to the assistant's last message (most importantly, a
     # clarifying question) is extracted in context instead of in a vacuum —
     # see `intent_extraction.extract_intent`'s `history` parameter.
-    history = [(m["role"], m["content"]) for m in st.session_state.messages[-_HISTORY_TURNS:]]
+    history = [
+        (m["role"], m["content"]) for m in st.session_state.messages[-HISTORY_MESSAGE_LIMIT:]
+    ]
 
     st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
