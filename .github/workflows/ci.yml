@@ -23,11 +23,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups
 
-      - name: Lint (ruff check)
-        run: uv run ruff check .
+      # This workflow installs the root project; the nested project has its own tooling.
+      - name: Lint root project (ruff check)
+        run: uv run ruff check . --exclude category-health-analyst
 
-      - name: Format check (ruff format)
-        run: uv run ruff format --check .
+      - name: Format check root project (ruff format)
+        run: uv run ruff format --check . --exclude category-health-analyst
 
       - name: Test (pytest)
         run: uv run pytest

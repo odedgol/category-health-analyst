@@ -1,18 +1,21 @@
-"""Wires the 6 Command classes to the `mcp` SDK. No logic lives here.
+"""Expose the full agent and six direct tools through the MCP SDK.
 
-Runnable standalone (`uv run python -m category_insights.mcp_server.server`)
-for external MCP clients (Claude Desktop, the MCP inspector). The agent
-(Sprint 5) does not talk to this process — it calls the same Command
-classes in-process, built from the same `AdapterBundle`, so there's no
-transport overhead between the agent and its own tools. See
-`docs/DESIGN.md` for the rationale.
+The high-level ask_category_insights tool shares the Streamlit UI's
+answer_question entry point. The six direct tools remain available to
+clients that already know the exact structured operation they need.
+The agent calls Command classes in-process, never its own MCP transport.
 """
 
 from datetime import date
+from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import BaseModel, Field
 
+from category_insights.agent.category_resolution import build_default_handlers
+from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, answer_question
 from category_insights.bootstrap import build_adapters
+from category_insights.domain.models import CategorySnapshot, MetricPoint, PeriodComparison
 from category_insights.mcp_server.tools import (
     CompareMetricPeriodsCommand,
     CompareMetricPeriodsInput,
@@ -36,9 +39,28 @@ from category_insights.mcp_server.tools import (
 from category_insights.settings import Settings
 
 
+class ConversationMessage(BaseModel):
+    """A previous user or assistant message, oldest first."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class AskCategoryInsightsOutput(BaseModel):
+    """The same answer and supporting data returned by the Streamlit agent."""
+
+    text: str
+    clarification_required: bool
+    metric_series: dict[str, list[MetricPoint]] = Field(default_factory=dict)
+    comparisons: list[PeriodComparison] = Field(default_factory=list)
+    snapshot: CategorySnapshot | None = None
+
+
 def build_server(settings: Settings | None = None) -> MCPServer:
-    """Construct an `MCPServer` with all 6 category-insights tools registered."""
-    adapters = build_adapters(settings or Settings())
+    """Construct the MCP server with one full-agent tool and six direct tools."""
+    settings = settings or Settings()
+    adapters = build_adapters(settings)
+    category_handlers = build_default_handlers(adapters.category_resolver_index)
 
     list_categories_command = ListCategoriesCommand(adapters.repository)
     list_metrics_command = ListMetricsCommand()
@@ -50,15 +72,38 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     server = MCPServer(
         name="category-insights",
         instructions=(
-            "Tools for e-commerce category-health metrics: numeric lookups "
-            "(list_categories, list_metrics, get_metric_history, "
-            "compare_metric_periods, get_category_snapshot) and retrieval-only "
-            "note search (search_category_notes). Category ids come from "
-            "list_categories — these tools take category_id, never a free-text name. "
-            "Metric tools also take site_id (0=US, 2=Canada, 3=UK, 15=Australia, "
-            "77=Germany) since the same category has different numbers per site."
+            "For natural-language category-health questions, use ask_category_insights "
+            "first. It runs the same full agent as the Streamlit UI. If clarification "
+            "is required, ask the user and resend their reply with prior messages in "
+            "history. The six other tools provide direct structured operations for "
+            "callers who already know the required IDs, metrics and dates. "
+            "Category IDs come from list_categories; metric tools take site_id "
+            "(0=US, 2=Canada, 3=UK, 15=Australia, 77=Germany)."
         ),
     )
+
+    @server.tool()
+    def ask_category_insights(
+        question: str, history: list[ConversationMessage] | None = None
+    ) -> AskCategoryInsightsOutput:
+        """Answer a natural-language question using the full Category Insights agent.
+
+        Pass preceding user/assistant messages, oldest first, when following up.
+        If clarification_required is true, relay the question to the user and
+        call again with their reply and the updated history. No history is stored
+        globally by the MCP server.
+        """
+        turns = [
+            (message.role, message.content) for message in (history or [])[-HISTORY_MESSAGE_LIMIT:]
+        ]
+        result = answer_question(question, adapters, category_handlers, settings, history=turns)
+        return AskCategoryInsightsOutput(
+            text=result.text,
+            clarification_required=result.clarification_required,
+            metric_series=result.metric_series,
+            comparisons=result.comparisons,
+            snapshot=result.snapshot,
+        )
 
     @server.tool()
     def list_categories() -> ListCategoriesOutput:

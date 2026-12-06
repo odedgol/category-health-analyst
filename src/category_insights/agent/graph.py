@@ -81,6 +81,10 @@ from category_insights.mcp_server.tools import (
 from category_insights.metrics import METRICS, get_metric
 from category_insights.settings import Settings
 
+HISTORY_MESSAGE_LIMIT = 6
+"""Number of preceding chat messages retained by the UI and MCP entry points."""
+
+
 _CHANGE_DETECTION_LOOKBACK_DAYS = 150
 """How far back `detect_change_node` looks for a notable jump — generous enough to
 cover the whole mock-data window (seeded up to 120 days by default)."""
@@ -108,6 +112,7 @@ class AnswerResult:
     metric_series: dict[str, list[MetricPoint]] = field(default_factory=dict)
     comparisons: list[PeriodComparison] = field(default_factory=list)
     snapshot: CategorySnapshot | None = None
+    clarification_required: bool = False
 
 
 class AgentState(TypedDict, total=False):
@@ -500,4 +505,5 @@ def answer_question(
         metric_series=final_state.get("metric_series", {}),
         comparisons=final_state.get("comparisons", []),
         snapshot=final_state.get("snapshot"),
+        clarification_required=bool(final_state.get("clarification")),
     )
