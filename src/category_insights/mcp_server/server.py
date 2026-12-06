@@ -94,8 +94,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         globally by the MCP server.
         """
         turns = [
-            (message.role, message.content)
-            for message in (history or [])[-HISTORY_MESSAGE_LIMIT:]
+            (message.role, message.content) for message in (history or [])[-HISTORY_MESSAGE_LIMIT:]
         ]
         result = answer_question(question, adapters, category_handlers, settings, history=turns)
         return AskCategoryInsightsOutput(
