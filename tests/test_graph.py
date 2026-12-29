@@ -13,12 +13,13 @@ import duckdb
 import pytest
 from chromadb.api.types import EmbeddingFunction
 
-from category_insights.agent import graph as graph_module
+from category_insights.agent import intent_extraction
 from category_insights.agent.category_resolution import (
     CategoryResolutionHandler,
     build_default_handlers,
 )
-from category_insights.agent.graph import _example_categories_hint, answer_question
+from category_insights.agent.category_step import _example_categories_hint
+from category_insights.agent.graph import answer_question
 from category_insights.agent.intent_extraction import ExtractedFields
 from category_insights.agent.site_resolution import LearnedSiteAliases
 from category_insights.bootstrap import AdapterBundle
@@ -430,13 +431,13 @@ def test_history_is_threaded_from_answer_question_into_extract_intent(
     """
     captured_history = []
 
-    real_extract_intent = graph_module.extract_intent
+    real_extract_intent = intent_extraction.extract_intent
 
     def _spy_extract_intent(question, chat_model, now, history=None):
         captured_history.append(history)
         return real_extract_intent(question, chat_model, now, history=history)
 
-    monkeypatch.setattr(graph_module, "extract_intent", _spy_extract_intent)
+    monkeypatch.setattr(intent_extraction, "extract_intent", _spy_extract_intent)
 
     fake_chat_model.set_structured_response(
         ExtractedFields, ExtractedFields(category_mention="Test Category A")
