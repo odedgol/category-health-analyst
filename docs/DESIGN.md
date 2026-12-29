@@ -13,6 +13,8 @@ work. The routing functions below it decide whether to clarify or enrich an answ
 
 ```mermaid
 flowchart TD
+    Start{Help shortcut?} -->|Yes| Help[Show capabilities]
+    Start -->|No| Q
     Q{Pending category reply?} -->|New question| A[Extract intent]
     Q -->|Confirm or correct| R[Check choice against catalog]
     R -->|Valid| S[Resume original request]
@@ -21,7 +23,11 @@ flowchart TD
     A --> B[Resolve site]
     B --> C[Resolve category]
     C -->|Uncertain| D[Ask for clarification]
-    C -->|Confident| E[Check for an undated change]
+    A -->|Help intent| Help
+    C -->|Confident| Plan{Enough details?}
+    Plan -->|No| Pick[Request analysis or dates]
+    Pick -->|Typed picker values| B
+    Plan -->|Yes| E[Check for an undated change]
     E -->|Conflicting dates| D
     E -->|Ready| F[Fetch comparison, history or snapshot]
     F -->|Explanation or large delta| G[Retrieve notes]

@@ -89,4 +89,9 @@ class MetricStep:
             category_id=state["category_match"].category_id, site_id=state["site_id"]
         )
         snapshot = self.snapshot.execute(request).snapshot
+        if snapshot and state["intent"].metric_keys:
+            selected = {
+                k: v for k, v in snapshot.metrics.items() if k in state["intent"].metric_keys
+            }
+            snapshot = snapshot.model_copy(update={"metrics": selected}) if selected else None
         return {"data_lines": [format_snapshot(snapshot)], "snapshot": snapshot}

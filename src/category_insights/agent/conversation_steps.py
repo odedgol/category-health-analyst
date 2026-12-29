@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from category_insights.agent import answer_formatting, intent_extraction
 from category_insights.agent.confirmation import resolve_reply
+from category_insights.agent.guidance import capabilities
 from category_insights.agent.site_resolution import LearnedSiteAliases, resolve_site_with_learning
 from category_insights.agent.workflow_state import AgentState
 from category_insights.domain.ports import ChatModel, MetricsRepository
@@ -17,6 +18,8 @@ class QuestionSteps:
     repository: MetricsRepository
 
     def extract_intent(self, state: AgentState) -> AgentState:
+        if prepared := state.get("prepared"):
+            return {"intent": prepared}
         history = state.get("history", [])
         pending = state.get("pending")
         if (
@@ -32,6 +35,8 @@ class QuestionSteps:
         intent = intent_extraction.extract_intent(
             state["raw_question"], self.model, state["now"], history=state.get("history")
         )
+        if intent.analysis == "help":
+            return {"answer": capabilities(), "showing_help": True}
         return {"intent": intent}
 
     def _resume(self, state: AgentState, choice: str) -> AgentState:

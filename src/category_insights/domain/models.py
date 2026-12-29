@@ -112,6 +112,9 @@ class NoteChunk(BaseModel):
     chunk_id: str | None = None
 
 
+Analysis = Literal["help", "choose", "overview", "trends", "compare", "investigate"]
+
+
 class QueryIntent(BaseModel):
     """Structured intent extracted from a free-text question.
 
@@ -120,6 +123,7 @@ class QueryIntent(BaseModel):
     can be reasoned about and tested independently.
     """
 
+    analysis: Analysis | None = None
     category_mention: str | None
     site_mention: str | None = None
     metric_keys: list[str] = Field(default_factory=list)

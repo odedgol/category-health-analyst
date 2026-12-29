@@ -26,6 +26,8 @@ class AnswerResult:
     """Clients can chart the original data without parsing the answer text."""
 
     text: str
+    showing_help: bool = False
+    plan: QueryIntent | None = None
     metric_series: dict[str, list[MetricPoint]] = field(default_factory=dict)
     comparisons: list[PeriodComparison] = field(default_factory=list)
     snapshot: CategorySnapshot | None = None
@@ -39,6 +41,9 @@ class AgentState(TypedDict, total=False):
     pending: PendingCategory | None
     next_pending: PendingCategory
     resumed: bool
+    showing_help: bool
+    prepared: QueryIntent | None
+    plan: QueryIntent
     raw_question: str
     now: date
     history: list[ConversationTurn]

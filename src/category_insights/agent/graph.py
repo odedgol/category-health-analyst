@@ -11,10 +11,13 @@ from category_insights.agent.category_step import CategoryStep
 from category_insights.agent.change_step import ChangeStep
 from category_insights.agent.confirmation import PendingCategory
 from category_insights.agent.conversation_steps import AnswerSteps, QuestionSteps
+from category_insights.agent.guidance import capabilities, is_help
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.agent.metric_step import MetricStep
+from category_insights.agent.query_planner import plan_query
 from category_insights.agent.workflow_state import AgentState, AnswerResult
 from category_insights.bootstrap import AdapterBundle
+from category_insights.domain.models import QueryIntent
 from category_insights.mcp_server.tools import (
     CompareMetricPeriodsCommand,
     GetCategorySnapshotCommand,
@@ -46,18 +49,24 @@ def run_turn(
     now: date | None = None,
     history: list[ConversationTurn] | None = None,
     pending: PendingCategory | None = None,
+    prepared: QueryIntent | None = None,
 ) -> AnswerResult:
     """Reuse the compiled workflow. Each invocation receives fresh conversation state."""
+    if is_help(question):
+        return AnswerResult(text=capabilities(), pending=pending, showing_help=True)
     state = graph.invoke(
         {
             "raw_question": question,
             "now": now or date.today(),
             "history": history or [],
             "pending": pending,
+            "prepared": prepared,
         }
     )
     return AnswerResult(
         text=state["answer"],
+        showing_help=state.get("showing_help", False),
+        plan=state.get("plan"),
         pending=state.get("next_pending"),
         metric_series=state.get("metric_series", {}),
         comparisons=state.get("comparisons", []),
@@ -76,6 +85,7 @@ def build_graph(
     graph.add_conditional_edges("extract_intent", _after_intent)
     graph.add_edge("resolve_site", "resolve_category")
     graph.add_conditional_edges("resolve_category", _after_category)
+    graph.add_conditional_edges("plan_query", _after_plan)
     graph.add_conditional_edges("detect_change", _after_change_detection)
     graph.add_conditional_edges("fetch_data", _after_fetch)
     graph.add_edge("retrieve_notes", "format_answer")
@@ -84,11 +94,17 @@ def build_graph(
     return graph.compile()
 
 
-def _after_intent(state: AgentState) -> Literal["clarify", "resolve_site"]:
+def _after_intent(state: AgentState) -> Literal["clarify", "resolve_site", "__end__"]:
+    if state.get("showing_help"):
+        return END
     return "clarify" if state.get("clarification") else "resolve_site"
 
 
-def _after_category(state: AgentState) -> Literal["clarify", "detect_change"]:
+def _after_category(state: AgentState) -> Literal["clarify", "plan_query"]:
+    return "clarify" if state.get("clarification") else "plan_query"
+
+
+def _after_plan(state: AgentState) -> Literal["clarify", "detect_change"]:
     return "clarify" if state.get("clarification") else "detect_change"
 
 
@@ -124,6 +140,7 @@ def _register_steps(
     graph.add_node("extract_intent", questions.extract_intent)
     graph.add_node("resolve_site", questions.resolve_site)
     graph.add_node("resolve_category", categories.resolve)
+    graph.add_node("plan_query", plan_query)
     graph.add_node("detect_change", changes.detect)
     graph.add_node("fetch_data", metrics.fetch)
     graph.add_node("retrieve_notes", answers.retrieve_notes)

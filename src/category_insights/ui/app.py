@@ -19,10 +19,12 @@ from langgraph.graph.state import CompiledStateGraph
 
 from category_insights.agent.category_resolution import build_default_handlers
 from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, build_graph, run_turn
+from category_insights.agent.guidance import capabilities
 from category_insights.bootstrap import AdapterBundle, build_adapters
 from category_insights.mcp_server.tools import ListCategoriesCommand, ListCategoriesInput
 from category_insights.metrics import get_metric
 from category_insights.settings import ConfigurationError, Settings
+from category_insights.ui.analysis_picker import analysis_picker
 
 
 @st.cache_resource
@@ -113,10 +115,11 @@ def _category_actions() -> str | None:
 def main() -> None:
     st.set_page_config(page_title="Category Insights", page_icon="📊")
     st.title("Category Insights Agent")
-    st.caption(
-        "Ask about category-health metrics — image counts, taxonomy alignment, "
-        "missing-category flags — across sites and date ranges."
-    )
+    if not st.session_state.get("messages"):
+        st.markdown(capabilities())
+    else:
+        with st.expander("What can I ask?"):
+            st.markdown(capabilities())
 
     try:
         adapters, graph = _load_runtime()
@@ -139,20 +142,24 @@ def main() -> None:
     pending = st.session_state.get("pending_category")
     actions = st.empty()
     reply = None
+    prepared = None
     if pending and pending.suggestion:
         with actions.container():
             reply = _category_actions()
-    question = st.chat_input("Ask a question about a category...") or reply
+    elif plan := st.session_state.get("analysis_plan"):
+        with actions.container():
+            prepared = analysis_picker(plan)
+    typed = st.chat_input("Ask about a category or type help")
+    question = prepared.raw_question if prepared else (typed or reply)
     if not question:
         return
 
-    actions.empty()
     # Captured before appending the new question: the turns that precede it,
     # so a short reply to the assistant's last message (most importantly, a
     # clarifying question) is extracted in context instead of in a vacuum —
     # see `intent_extraction.extract_intent`'s `history` parameter.
-    history = [
-        (m["role"], m["content"]) for m in st.session_state.messages[-HISTORY_MESSAGE_LIMIT:]
+    history = [(m["role"], m["content"]) for m in st.session_state.messages if not m.get("help")][
+        -HISTORY_MESSAGE_LIMIT:
     ]
 
     st.session_state.messages.append({"role": "user", "content": question})
@@ -161,14 +168,25 @@ def main() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            result = run_turn(graph, question, history=history, pending=pending)
+            result = run_turn(graph, question, history=history, pending=pending, prepared=prepared)
+        if not result.showing_help:
+            actions.empty()
         st.markdown(result.text)
         chart = _build_chart(result)
         if chart is not None:
             _render_chart(*chart)
-    st.session_state.messages.append({"role": "assistant", "content": result.text, "chart": chart})
+    help_turn = result.showing_help
+    st.session_state.messages[-1]["help"] = help_turn
+    st.session_state.messages.append(
+        {"role": "assistant", "content": result.text, "chart": chart, "help": help_turn}
+    )
+    if help_turn:
+        if len(st.session_state.messages) == 2:
+            st.rerun()
+        return
+    st.session_state.analysis_plan = result.plan
     st.session_state.pending_category = result.pending
-    if result.pending and result.pending.suggestion:
+    if result.plan or (result.pending and result.pending.suggestion):
         st.rerun()
 
 
