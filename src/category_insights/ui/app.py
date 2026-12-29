@@ -101,6 +101,15 @@ def _render_chart(kind: str, data: pd.DataFrame) -> None:
         st.bar_chart(data)
 
 
+def _category_actions() -> str | None:
+    accept, change = st.columns(2)
+    if accept.button("Confirm category", type="primary"):
+        return "confirm"
+    if change.button("Choose another category"):
+        return "no"
+    return None
+
+
 def main() -> None:
     st.set_page_config(page_title="Category Insights", page_icon="📊")
     st.title("Category Insights Agent")
@@ -127,10 +136,17 @@ def main() -> None:
                 kind, data = message["chart"]
                 _render_chart(kind, data)
 
-    question = st.chat_input("Ask a question about a category...")
+    pending = st.session_state.get("pending_category")
+    actions = st.empty()
+    reply = None
+    if pending and pending.suggestion:
+        with actions.container():
+            reply = _category_actions()
+    question = st.chat_input("Ask a question about a category...") or reply
     if not question:
         return
 
+    actions.empty()
     # Captured before appending the new question: the turns that precede it,
     # so a short reply to the assistant's last message (most importantly, a
     # clarifying question) is extracted in context instead of in a vacuum —
@@ -145,12 +161,15 @@ def main() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            result = run_turn(graph, question, history=history)
+            result = run_turn(graph, question, history=history, pending=pending)
         st.markdown(result.text)
         chart = _build_chart(result)
         if chart is not None:
             _render_chart(*chart)
     st.session_state.messages.append({"role": "assistant", "content": result.text, "chart": chart})
+    st.session_state.pending_category = result.pending
+    if result.pending and result.pending.suggestion:
+        st.rerun()
 
 
 if __name__ == "__main__":

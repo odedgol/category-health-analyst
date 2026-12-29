@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import TypedDict
 
+from category_insights.agent.confirmation import PendingCategory
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.domain.models import (
     CategoryMatch,
@@ -29,11 +30,15 @@ class AnswerResult:
     comparisons: list[PeriodComparison] = field(default_factory=list)
     snapshot: CategorySnapshot | None = None
     clarification_required: bool = False
+    pending: PendingCategory | None = None
 
 
 class AgentState(TypedDict, total=False):
     """Each step returns only the fields it contributes."""
 
+    pending: PendingCategory | None
+    next_pending: PendingCategory
+    resumed: bool
     raw_question: str
     now: date
     history: list[ConversationTurn]

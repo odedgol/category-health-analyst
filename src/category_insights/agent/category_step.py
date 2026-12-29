@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from category_insights.agent.category_resolution import CategoryResolutionHandler, resolve_category
+from category_insights.agent.confirmation import PendingCategory, prompt
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.agent.workflow_state import AgentState
 from category_insights.domain.models import Category, CategoryMatch
@@ -21,6 +22,11 @@ class CategoryStep:
     def resolve(self, state: AgentState) -> AgentState:
         categories = self.repository.list_categories()
         mention = state["intent"].category_mention
+        if state.get("resumed") and not mention:
+            return {
+                "clarification": _MISSING + _example_categories_hint(categories),
+                "next_pending": PendingCategory(state["intent"], state["site_id"], None),
+            }
         if mention is None:
             return {"clarification": _MISSING + _example_categories_hint(categories)}
 
@@ -35,9 +41,8 @@ class CategoryStep:
         if match.confidence == "medium":
             return {
                 "category_match": match,
-                "clarification": (
-                    f"{_AMBIGUOUS}{match.name!r}? I'm not fully sure — please confirm or rephrase."
-                ),
+                "clarification": prompt(match.name),
+                "next_pending": PendingCategory(state["intent"], state["site_id"], match),
             }
         return {"category_match": match}
 

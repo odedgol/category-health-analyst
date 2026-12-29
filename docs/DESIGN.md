@@ -13,7 +13,12 @@ work. The routing functions below it decide whether to clarify or enrich an answ
 
 ```mermaid
 flowchart TD
-    A[Extract intent] --> B[Resolve site]
+    Q{Pending category reply?} -->|New question| A[Extract intent]
+    Q -->|Confirm or correct| R[Check choice against catalog]
+    R -->|Valid| S[Resume original request]
+    S --> B
+    R -->|Declined or stale| D
+    A --> B[Resolve site]
     B --> C[Resolve category]
     C -->|Uncertain| D[Ask for clarification]
     C -->|Confident| E[Check for an undated change]
@@ -341,17 +346,16 @@ point in `tests/test_mcp_agent_entrypoint.py`.
 
 ## Post-sprint: conversation history, category sidebar, charts
 
-- **Clarification is the only multi-turn flow the graph has, and it was
-  the one thing extraction couldn't see.** `extract_intent` ran on each
-  message alone; a reply to the graph's own "which category?" had no
-  signal that it *was* a reply. `history: list[ConversationTurn]`
-  (plain `(role, content)` tuples, not a LangChain message type — the
-  extraction prompt is the only place that reads them, so there's
-  nothing to gain from a heavier type) is now threaded from
-  `ui/app.py` → `answer_question` → `AgentState` → `extract_intent`.
-  `ui/app.py` caps it at the last 6 messages: category clarification is
-  the only thing that needs it, and that's always the *immediately*
-  preceding turn, not deep history.
+- **Keep a pending category in the caller's session.** Streamlit stores the
+  extracted intent, resolved site and candidate for the next turn. Confirming
+  rechecks the ID and name against the live catalog and preserves dates, metrics
+  and the original retrieval query. Declining clears the candidate and asks
+  for a name or alias. A new question uses ordinary intent extraction.
+  The shared compiled graph holds no pending conversation.
+- **MCP remains stateless.** Send the original question and exact assistant
+  prompt in history. The agent matches the prompt against current catalog names
+  and extracts the original request again. Relative dates can be resolved anew
+  on this path. Only the last six messages are forwarded by either client.
 - **`AnswerResult` replaces a bare `str` as `answer_question`'s return
   type.** The text answer and a chart are two renderings of the *same*
   underlying data (a snapshot, a series, or a set of comparisons) —

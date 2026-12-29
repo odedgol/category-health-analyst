@@ -9,6 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 from category_insights.agent.category_resolution import CategoryResolutionHandler
 from category_insights.agent.category_step import CategoryStep
 from category_insights.agent.change_step import ChangeStep
+from category_insights.agent.confirmation import PendingCategory
 from category_insights.agent.conversation_steps import AnswerSteps, QuestionSteps
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.agent.metric_step import MetricStep
@@ -44,6 +45,7 @@ def run_turn(
     *,
     now: date | None = None,
     history: list[ConversationTurn] | None = None,
+    pending: PendingCategory | None = None,
 ) -> AnswerResult:
     """Reuse the compiled workflow. Each invocation receives fresh conversation state."""
     state = graph.invoke(
@@ -51,10 +53,12 @@ def run_turn(
             "raw_question": question,
             "now": now or date.today(),
             "history": history or [],
+            "pending": pending,
         }
     )
     return AnswerResult(
         text=state["answer"],
+        pending=state.get("next_pending"),
         metric_series=state.get("metric_series", {}),
         comparisons=state.get("comparisons", []),
         snapshot=state.get("snapshot"),
@@ -69,7 +73,7 @@ def build_graph(
     _register_steps(graph, adapters, category_handlers, settings)
 
     graph.set_entry_point("extract_intent")
-    graph.add_edge("extract_intent", "resolve_site")
+    graph.add_conditional_edges("extract_intent", _after_intent)
     graph.add_edge("resolve_site", "resolve_category")
     graph.add_conditional_edges("resolve_category", _after_category)
     graph.add_conditional_edges("detect_change", _after_change_detection)
@@ -78,6 +82,10 @@ def build_graph(
     graph.add_edge("format_answer", END)
     graph.add_edge("clarify", END)
     return graph.compile()
+
+
+def _after_intent(state: AgentState) -> Literal["clarify", "resolve_site"]:
+    return "clarify" if state.get("clarification") else "resolve_site"
 
 
 def _after_category(state: AgentState) -> Literal["clarify", "detect_change"]:
@@ -100,7 +108,9 @@ def _register_steps(
     handlers: list[CategoryResolutionHandler],
     settings: Settings,
 ) -> None:
-    questions = QuestionSteps(adapters.chat_model, adapters.learned_site_aliases)
+    questions = QuestionSteps(
+        adapters.chat_model, adapters.learned_site_aliases, adapters.repository
+    )
     answers = AnswerSteps(SearchCategoryNotesCommand(adapters.note_retriever))
     categories = CategoryStep(adapters.repository, handlers)
     history = GetMetricHistoryCommand(adapters.repository)
