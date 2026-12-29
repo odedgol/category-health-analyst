@@ -7,7 +7,10 @@ response by default, so any test that doesn't explicitly configure one
 fails loudly if the code unexpectedly reaches the LLM.
 """
 
+from unittest.mock import Mock
+
 import duckdb
+import pytest
 
 from category_insights.agent.site_resolution import (
     LearnedSiteAliases,
@@ -15,6 +18,7 @@ from category_insights.agent.site_resolution import (
     resolve_site_with_learning,
 )
 from category_insights.db.repository import DuckDbRepository
+from category_insights.domain.ports import SiteAliasStore
 from category_insights.sites import DEFAULT_SITE_ID
 from tests.conftest import FakeChatModel
 
@@ -99,3 +103,13 @@ def test_llm_returning_an_invalid_site_id_is_not_trusted_or_cached(
 
     assert result == DEFAULT_SITE_ID
     assert repository.list_learned_aliases() == {}
+
+
+def test_failed_write_never_installs_an_alias_in_memory():
+    store = Mock(spec=SiteAliasStore)
+    store.list_learned_aliases.return_value = {}
+    store.save_learned_alias.side_effect = OSError("unavailable")
+    aliases = LearnedSiteAliases(store)
+    with pytest.raises(OSError):
+        aliases.learn("example", 77)
+    assert aliases.get("example") is None

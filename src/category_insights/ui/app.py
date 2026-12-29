@@ -1,7 +1,7 @@
-"""Streamlit chat UI: the presentation layer over `agent.graph.answer_question`.
+"""Streamlit chat UI: the presentation layer over `agent.graph.run_turn`.
 
 Runnable with `uv run streamlit run src/category_insights/ui/app.py`. The
-chat itself talks to the agent layer only through `answer_question` — no
+chat itself talks to the agent layer only through `run_turn` — no
 direct DB/Chroma/LLM calls. The category-list sidebar is the one other
 thing this page reads, and it goes through `ListCategoriesCommand` (the
 same Command class `mcp_server.server` exposes), never a raw repository
@@ -13,23 +13,34 @@ Streamlit's reruns: it wraps live DB/Chroma/LLM connections, which need to
 survive a rerun unchanged, not be serialized into a data cache.
 """
 
+from datetime import date
+
 import pandas as pd
 import streamlit as st
+from langgraph.graph.state import CompiledStateGraph
 
 from category_insights.agent.category_resolution import build_default_handlers
-from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, answer_question
+from category_insights.agent.conversation import ConversationManager
+from category_insights.agent.dialogue import Session, Stage
+from category_insights.agent.graph import AnswerResult, build_graph
+from category_insights.agent.guidance import capabilities
 from category_insights.bootstrap import AdapterBundle, build_adapters
+from category_insights.domain.models import Category
 from category_insights.mcp_server.tools import ListCategoriesCommand, ListCategoriesInput
 from category_insights.metrics import get_metric
-from category_insights.settings import Settings
+from category_insights.settings import ConfigurationError, Settings
+from category_insights.ui.analysis_picker import analysis_picker
 
 
 @st.cache_resource
-def _load_adapters() -> AdapterBundle:
-    return build_adapters(Settings())
+def _load_runtime() -> tuple[AdapterBundle, CompiledStateGraph]:
+    settings = Settings()
+    adapters = build_adapters(settings)
+    handlers = build_default_handlers(adapters.category_resolver_index)
+    return adapters, build_graph(adapters, handlers, settings)
 
 
-def _render_category_sidebar(adapters: AdapterBundle) -> None:
+def _render_category_sidebar(adapters: AdapterBundle) -> list[Category]:
     """Lists every known category (and its aliases) — so a user knows what to ask about.
 
     This exists because "I asked about a category that isn't in the
@@ -49,7 +60,8 @@ def _render_category_sidebar(adapters: AdapterBundle) -> None:
                 "Also known as": [", ".join(category.aliases) for category in categories],
             }
         )
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.dataframe(table, hide_index=True, width="stretch")
+        return categories
 
 
 def _build_chart(result: AnswerResult) -> tuple[str, pd.DataFrame] | None:
@@ -94,59 +106,111 @@ def _render_chart(kind: str, data: pd.DataFrame) -> None:
     if kind == "line":
         st.line_chart(data)
     else:
-        st.bar_chart(data)
+        st.bar_chart(data, stack=False)
+
+
+def _category_actions() -> str | None:
+    accept, change = st.columns(2)
+    if accept.button("Confirm category", type="primary"):
+        return "confirm"
+    if change.button("Choose another category"):
+        return "no"
+    return None
+
+
+def _controls(session: Session, revision: int) -> str | None:
+    query = session.draft or session.active
+    if query and query.category_mention and not session.pending:
+        st.markdown(f"**{query.category_mention}** · {query.site_mention or 'US'}")
+        metrics = ", ".join(get_metric(k).display_name for k in query.metric_keys)
+        periods = [f"{p.start} – {p.end}" for p in (query.date_range, query.comparison_range) if p]
+        st.caption(
+            " · ".join([(query.analysis or "choose").title(), metrics or "All metrics", *periods])
+        )
+    if session.stage == Stage.KEEP:
+        options = ["Keep settings", "Start fresh", "Cancel"]
+    elif session.stage == Stage.SAME:
+        options = ["Same category", "Different category", "Cancel"]
+    elif session.stage == Stage.RESULTS:
+        options = [
+            label
+            for label in ("Trends", "Compare", "Investigate", "Overview")
+            if label.lower() != session.active.analysis
+        ]
+    else:
+        options = (
+            ["Cancel"]
+            if session.stage != Stage.IDLE
+            else ["Overview", "Trends", "Compare", "Investigate"]
+        )
+    action = st.pills("Next steps", options, key=f"next-{revision}", label_visibility="collapsed")
+    with st.sidebar:
+        navigation = ["New category", "Start over"]
+        if session.active:
+            navigation.insert(0, "Edit filters")
+        if session.previous and session.stage == Stage.RESULTS:
+            navigation.append("Go back")
+        return st.pills("Conversation", navigation, key=f"nav-{revision}") or action
 
 
 def main() -> None:
     st.set_page_config(page_title="Category Insights", page_icon="📊")
     st.title("Category Insights Agent")
-    st.caption(
-        "Ask about category-health metrics — image counts, taxonomy alignment, "
-        "missing-category flags — across sites and date ranges."
-    )
+    if not st.session_state.get("messages"):
+        st.markdown(capabilities())
+    else:
+        with st.expander("What can I ask?"):
+            st.markdown(capabilities())
 
-    adapters = _load_adapters()
-    category_handlers = build_default_handlers(adapters.category_resolver_index)
-    settings = Settings()
+    try:
+        adapters, graph = _load_runtime()
+    except ConfigurationError as error:
+        st.error(str(error))
+        st.stop()
 
-    _render_category_sidebar(adapters)
-
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-
-    for message in st.session_state.messages:
+    session = st.session_state.setdefault("conversation", Session())
+    revision = st.session_state.setdefault("revision", 0)
+    categories = _render_category_sidebar(adapters)
+    messages = st.session_state.setdefault("messages", [])
+    for message in messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
             if message.get("chart") is not None:
-                kind, data = message["chart"]
-                _render_chart(kind, data)
+                _render_chart(*message["chart"])
 
-    question = st.chat_input("Ask a question about a category...")
+    navigation = _controls(session, revision)
+    reply = prepared = None
+    if session.stage == Stage.CONFIRM:
+        reply = _category_actions()
+    elif session.stage == Stage.OPTIONS and session.draft:
+        prepared = analysis_picker(session.draft, revision)
+    typed = st.chat_input("Ask a question or type ‘start over’")
+    question = prepared.raw_question if prepared else (typed or reply or navigation)
     if not question:
         return
-
-    # Captured before appending the new question: the turns that precede it,
-    # so a short reply to the assistant's last message (most importantly, a
-    # clarifying question) is extracted in context instead of in a vacuum —
-    # see `intent_extraction.extract_intent`'s `history` parameter.
-    history = [
-        (m["role"], m["content"]) for m in st.session_state.messages[-HISTORY_MESSAGE_LIMIT:]
-    ]
-
-    st.session_state.messages.append({"role": "user", "content": question})
-    with st.chat_message("user"):
-        st.markdown(question)
-
-    with st.chat_message("assistant"):
+    manager = ConversationManager(graph, adapters.chat_model, categories, date.today())
+    try:
         with st.spinner("Thinking..."):
-            result = answer_question(
-                question, adapters, category_handlers, settings, history=history
-            )
-        st.markdown(result.text)
-        chart = _build_chart(result)
-        if chart is not None:
-            _render_chart(*chart)
-    st.session_state.messages.append({"role": "assistant", "content": result.text, "chart": chart})
+            updated, result = manager.turn(session, question, prepared)
+    except Exception:
+        # Keep the last committed state and avoid printing provider payloads.
+        st.error("The request failed. Your selection is unchanged. Try again or start over.")
+        return
+    messages.extend(
+        [
+            {"role": "user", "content": question, "help": result.showing_help},
+            {
+                "role": "assistant",
+                "content": result.text,
+                "chart": _build_chart(result),
+                "help": result.showing_help,
+            },
+        ]
+    )
+    st.session_state.conversation = updated
+    if not result.showing_help:
+        st.session_state.revision += 1
+    st.rerun()
 
 
 if __name__ == "__main__":

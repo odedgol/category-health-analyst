@@ -4,6 +4,54 @@ Architecture and design-pattern decisions for the Category Insights Agent,
 recorded as they're made — this file grows sprint by sprint, it isn't
 written after the fact.
 
+## Reading the question workflow
+
+Start with [run_turn and build_graph](../src/category_insights/agent/graph.py).
+The UI and MCP compile once per runtime and pass fresh inputs to `run_turn`.
+The one-shot `answer_question` wrapper remains available. The graph shows the order of
+work. The routing functions below it decide whether to clarify or enrich an answer.
+
+```mermaid
+flowchart TD
+    Start{Help shortcut?} -->|Yes| Help[Show capabilities]
+    Start -->|No| Q
+    Q{Pending category reply?} -->|New question| A[Extract intent]
+    Q -->|Confirm or correct| R[Check choice against catalog]
+    R -->|Valid| S[Resume original request]
+    S --> B
+    R -->|Declined or stale| D
+    A --> B[Resolve site]
+    B --> C[Resolve category]
+    C -->|Uncertain| D[Ask for clarification]
+    A -->|Help intent| Help
+    C -->|Confident| Plan{Enough details?}
+    Plan -->|No| Pick[Request analysis or dates]
+    Pick -->|Typed picker values| B
+    Plan -->|Yes| E[Check for an undated change]
+    E -->|Conflicting dates| D
+    E -->|Ready| F[Fetch comparison, history or snapshot]
+    F -->|Explanation or large delta| G[Retrieve notes]
+    F -->|Otherwise| H[Format answer]
+    G --> H
+```
+
+| When changing | Start in |
+| --- | --- |
+| Conversation input, site resolution or final presentation | `agent/conversation_steps.py` |
+| Confidence rules and handling corrections | `agent/category_step.py` |
+| Selecting comparison windows around a change | `agent/change_step.py` |
+| Selecting the query and collecting evidence | `agent/metric_step.py` |
+| The state passed between steps or the client result | `agent/workflow_state.py` |
+
+Steps accept the current state and return only their updates. Keep routing in
+the graph and dependencies in the step constructors. The existing category
+handler chain resolves names. The existing MCP commands handle data access
+in process. A comparison with one missing metric keeps the other results.
+
+To change a rule, test the step directly in `tests/test_workflow_steps.py`,
+then verify the full conversation in `tests/test_graph.py` and the MCP entry
+point in `tests/test_mcp_agent_entrypoint.py`.
+
 ## Sprint 0 — bootstrap
 
 - Repository initialized with a `main` branch; each subsequent layer is
@@ -245,7 +293,7 @@ written after the fact.
   project's running rule (see the site-resolution entry above) that a
   shared *shape* doesn't obligate a shared *class*.
 - **`category_insights_unexpected_delta_threshold` (defined in Sprint 1,
-  unused until now)**: `agent.graph`'s `fetch_data_node` checks every
+  unused until now)**: `agent.metric_step`'s `MetricStep.fetch` checks every
   computed `PeriodComparison`'s `pct_delta` against it, in percentage
   points, and routes to `retrieve_notes` even when `wants_explanation`
   is `False` if any comparison crossed it — a big enough swing is worth
@@ -304,22 +352,21 @@ written after the fact.
 
 ## Post-sprint: conversation history, category sidebar, charts
 
-- **Clarification is the only multi-turn flow the graph has, and it was
-  the one thing extraction couldn't see.** `extract_intent` ran on each
-  message alone; a reply to the graph's own "which category?" had no
-  signal that it *was* a reply. `history: list[ConversationTurn]`
-  (plain `(role, content)` tuples, not a LangChain message type — the
-  extraction prompt is the only place that reads them, so there's
-  nothing to gain from a heavier type) is now threaded from
-  `ui/app.py` → `answer_question` → `AgentState` → `extract_intent`.
-  `ui/app.py` caps it at the last 6 messages: category clarification is
-  the only thing that needs it, and that's always the *immediately*
-  preceding turn, not deep history.
+- **Keep a pending category in the caller's session.** Streamlit stores the
+  extracted intent, resolved site and candidate for the next turn. Confirming
+  rechecks the ID and name against the live catalog and preserves dates, metrics
+  and the original retrieval query. Declining clears the candidate and asks
+  for a name or alias. A new question uses ordinary intent extraction.
+  The shared compiled graph holds no pending conversation.
+- **MCP remains stateless.** Send the original question and exact assistant
+  prompt in history. The agent matches the prompt against current catalog names
+  and extracts the original request again. Relative dates can be resolved anew
+  on this path. Only the last six messages are forwarded by either client.
 - **`AnswerResult` replaces a bare `str` as `answer_question`'s return
   type.** The text answer and a chart are two renderings of the *same*
   underlying data (a snapshot, a series, or a set of comparisons) —
   `AnswerResult` carries both so the UI never has to re-derive or
-  re-fetch numbers it already has just to plot them. `fetch_data_node`
+  re-fetch numbers it already has just to plot them. `MetricStep.fetch`
   populates exactly one of `metric_series`/`comparisons`/`snapshot`,
   mirroring its own three branches; `ui/app.py`'s `_build_chart` switches
   on the same three cases to pick `st.line_chart` vs `st.bar_chart`.
@@ -353,7 +400,7 @@ written after the fact.
   7.97-27.65, the highest pure-noise series scored 5.06 — gave a
   threshold with real margin on both sides, verified to flag exactly the
   4 real events and nothing else.
-- **`detect_change_node` only ever *adds* a branch, never replaces the
+- **`ChangeStep.detect` only ever *adds* a branch, never replaces the
   existing snapshot fallback.** No candidates found (nothing stands out,
   or a period was already given, or the question wasn't a "why"
   question) falls through to `fetch_data` completely unchanged — a
@@ -369,13 +416,13 @@ written after the fact.
 ## Post-sprint: two more "stuck loop" shapes
 
 - **A single change-point candidate is acted on, never asked about.**
-  The first version of `detect_change_node` always asked "which date?,"
+  The first version of `ChangeStep.detect` always asked "which date?,"
   even with exactly one candidate — and a reply that didn't add a new
   date (re-stating the category, say) produced the identical question
   again, since nothing about the underlying data had changed between
   calls. Fixed by writing a before/after window straight into `intent`
   via `QueryIntent.model_copy(update={...})` and letting the graph
-  proceed to `fetch_data` normally — `detect_change_node` only routes to
+  proceed to `fetch_data` normally — `ChangeStep.detect` only routes to
   `clarify` now when there's a *real* conflict (distinct metrics
   pointing at different dates), which is the one shape where asking
   actually resolves genuine ambiguity rather than restating an answer
@@ -397,3 +444,21 @@ written after the fact.
   situation. A narrow, code-level fallback beats a wider prompt change
   when the failure is really "trust the model less here," not "phrase
   the instruction better."
+
+### Switching analysis in the same chat
+
+Streamlit keeps the resolved category, market and selected metric keys in
+session state. It never shares the selection through the cached graph.
+A standalone mode command creates a new query from that subject. Old dates,
+comparison fields and explanation flags do not carry across modes.
+A pending category confirmation takes precedence.
+
+- **Trends** asks for a period. Choose dates or type “last 7 days”.
+- **Compare** opens a new comparison. Bars show periods side by side.
+- **Investigate** starts change detection and evidence retrieval. If no change
+  point qualifies, the answer labels the fallback snapshot explicitly.
+- **Overview** reads the latest snapshot for the selected metrics.
+
+Text-only callers without a saved subject still need history for extraction.
+Explicit mode requests override stale model dates before any date parsing.
+See tests/test_guidance.py for the comparison → trends → investigation replay.

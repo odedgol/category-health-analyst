@@ -10,6 +10,14 @@ grounded explanations of *why* a metric moved.
 [`docs/FEATURES.md`](docs/FEATURES.md) for what's built and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for sprint-by-sprint history.
 
+## Engineering walkthrough
+
+- [Conversation manager, demo and state transitions](docs/CONVERSATIONS.md)
+
+- [System design and production trade-offs](docs/SYSTEM_DESIGN.md)
+- [Component review against ten engineering principles](docs/ENGINEERING_REVIEW.md)
+- [Load profiles, measurements and reproduction](benchmarks/README.md)
+
 ## Architecture at a glance
 
 Hexagonal (ports & adapters): a `domain` layer defines the contracts
@@ -42,6 +50,10 @@ cp .env.example .env
 everything else (DB path, resolution/similarity thresholds, mock-data
 seed) has a workable default.
 
+Chat and Chroma share `OPENAI_API_KEY`. Run from the repository root. The shell
+value takes precedence over `.env`. Restart the process after changing the key.
+Existing indexes can be reopened without a reset or a separate Chroma key.
+
 ## Seed the mock data
 
 Two independent seed steps — the metrics warehouse and the notes vector
@@ -65,6 +77,23 @@ takes `--days` (default 120) and `--seed` (defaults to the configured
 ```bash
 uv run streamlit run src/category_insights/ui/app.py
 ```
+
+### Explore the chat
+
+The welcome panel lists the supported analyses, markets and metrics. Reopen it
+with **What can I ask?** or type `what can u do?`, `help` or `עזרה`.
+These shortcuts skip the graph. Chat keeps an outstanding category confirmation
+or unfinished analysis available while showing help.
+
+- Enter **Women's Running Shoes** to choose Overview, Trends, Compare or Investigate.
+- For trends, choose a preset (7, 30 or 90 days) or enter dates.
+- For comparisons, review the previous equal-length period or choose custom dates.
+- Choose a market and any subset of metrics. An empty selection means all metrics.
+- A complete request such as “Compare image count for Women's Running Shoes
+  in Germany this week vs last week” runs directly.
+
+The picker supplies typed inputs to the same graph. Guided investigations ask for a period. An investigation can look
+for significant changes and retrieve notes. It cannot prove causation.
 
 **MCP server**, for an external MCP client (Claude Desktop, the MCP
 inspector) rather than the chat UI:

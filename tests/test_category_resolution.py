@@ -12,15 +12,17 @@ from chromadb.api.types import EmbeddingFunction
 
 from category_insights.agent.category_resolution import (
     AliasHandler,
-    ChromaCategoryResolverIndex,
     ExactNameHandler,
     SemanticSearchHandler,
     SubstringHandler,
     build_default_handlers,
-    get_or_create_category_index_collection,
     resolve_category,
 )
 from category_insights.domain.models import Category, CategoryMatch
+from category_insights.rag.category_index import (
+    ChromaCategoryResolverIndex,
+    get_or_create_category_index_collection,
+)
 
 CATEGORIES = [
     Category(category_id=1, name="Women's Running Shoes", aliases=["sneakers", "running shoes"]),

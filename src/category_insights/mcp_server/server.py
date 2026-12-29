@@ -1,7 +1,7 @@
 """Expose the full agent and six direct tools through the MCP SDK.
 
 The high-level ask_category_insights tool shares the Streamlit UI's
-answer_question entry point. The six direct tools remain available to
+run_turn entry point. The six direct tools remain available to
 clients that already know the exact structured operation they need.
 The agent calls Command classes in-process, never its own MCP transport.
 """
@@ -13,7 +13,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
 from category_insights.agent.category_resolution import build_default_handlers
-from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, answer_question
+from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, build_graph, run_turn
 from category_insights.bootstrap import build_adapters
 from category_insights.domain.models import CategorySnapshot, MetricPoint, PeriodComparison
 from category_insights.mcp_server.tools import (
@@ -60,7 +60,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     """Construct the MCP server with one full-agent tool and six direct tools."""
     settings = settings or Settings()
     adapters = build_adapters(settings)
-    category_handlers = build_default_handlers(adapters.category_resolver_index)
+    handlers = build_default_handlers(adapters.category_resolver_index)
+    graph = build_graph(adapters, handlers, settings)
 
     list_categories_command = ListCategoriesCommand(adapters.repository)
     list_metrics_command = ListMetricsCommand()
@@ -96,7 +97,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         turns = [
             (message.role, message.content) for message in (history or [])[-HISTORY_MESSAGE_LIMIT:]
         ]
-        result = answer_question(question, adapters, category_handlers, settings, history=turns)
+        result = run_turn(graph, question, history=turns)
         return AskCategoryInsightsOutput(
             text=result.text,
             clarification_required=result.clarification_required,
