@@ -10,9 +10,9 @@ from datetime import date
 from category_insights.agent.date_ranges import DateClassification
 from category_insights.agent.intent_extraction import (
     ExtractedFields,
-    _build_extraction_prompt,
     extract_intent,
 )
+from category_insights.agent.intent_prompt import build_extraction_prompt
 from tests.conftest import FakeChatModel
 
 
@@ -116,7 +116,7 @@ def test_comparison_phrase_is_resolved_independently_of_the_primary_range(
 
 
 def test_prompt_has_no_history_section_when_there_is_no_history(fixed_now: date) -> None:
-    prompt = _build_extraction_prompt("How is it doing?", fixed_now, [])
+    prompt = build_extraction_prompt("How is it doing?", fixed_now, [])
 
     assert "Conversation so far" not in prompt
     assert "Latest message: 'How is it doing?'" in prompt
@@ -132,7 +132,7 @@ def test_prompt_includes_prior_turns_so_a_short_reply_reads_in_context(fixed_now
         ("assistant", "Which category are you asking about?"),
     ]
 
-    prompt = _build_extraction_prompt("laptop chargers", fixed_now, history)
+    prompt = build_extraction_prompt("laptop chargers", fixed_now, history)
 
     assert "Conversation so far" in prompt
     assert "user: how are things going" in prompt

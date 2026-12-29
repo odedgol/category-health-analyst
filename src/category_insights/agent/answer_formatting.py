@@ -1,11 +1,4 @@
-"""Turns raw data-layer results into human-readable answer text.
-
-Pure functions, no LLM calls — the numbers speak for themselves once
-they're framed with the metric's display name, unit, and trend direction.
-`agent.graph`'s `format_answer_node` is the only caller, composing
-whichever of these apply to a given question (a comparison, a series, a
-snapshot, notes) into the final answer.
-"""
+"""Format measured results and optional analyst notes without model calls."""
 
 from category_insights.domain.models import (
     CategorySnapshot,

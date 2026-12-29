@@ -4,6 +4,6 @@
 corpus (`mock_notes.py`); `retriever.py` queries it, always filtering by
 `category_id` before ranking by similarity. This is the retrieval track
 that grounds "why did X change" answers — kept deliberately separate from
-`agent/category_resolution.py`'s vector index, which resolves category
+`rag/category_index.py`'s vector index, which resolves category
 mentions and is a different job with a different collection.
 """

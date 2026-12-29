@@ -35,6 +35,17 @@ def answer_question(
 ) -> AnswerResult:
     """Run one turn. Passing prior messages lets a short reply answer a clarification."""
     graph = build_graph(adapters, category_handlers, settings or Settings())
+    return run_turn(graph, question, now=now, history=history)
+
+
+def run_turn(
+    graph: CompiledStateGraph,
+    question: str,
+    *,
+    now: date | None = None,
+    history: list[ConversationTurn] | None = None,
+) -> AnswerResult:
+    """Reuse the compiled workflow. Each invocation receives fresh conversation state."""
     state = graph.invoke(
         {
             "raw_question": question,

@@ -1,7 +1,7 @@
-"""Streamlit chat UI: the presentation layer over `agent.graph.answer_question`.
+"""Streamlit chat UI: the presentation layer over `agent.graph.run_turn`.
 
 Runnable with `uv run streamlit run src/category_insights/ui/app.py`. The
-chat itself talks to the agent layer only through `answer_question` — no
+chat itself talks to the agent layer only through `run_turn` — no
 direct DB/Chroma/LLM calls. The category-list sidebar is the one other
 thing this page reads, and it goes through `ListCategoriesCommand` (the
 same Command class `mcp_server.server` exposes), never a raw repository
@@ -15,9 +15,10 @@ survive a rerun unchanged, not be serialized into a data cache.
 
 import pandas as pd
 import streamlit as st
+from langgraph.graph.state import CompiledStateGraph
 
 from category_insights.agent.category_resolution import build_default_handlers
-from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, answer_question
+from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, build_graph, run_turn
 from category_insights.bootstrap import AdapterBundle, build_adapters
 from category_insights.mcp_server.tools import ListCategoriesCommand, ListCategoriesInput
 from category_insights.metrics import get_metric
@@ -25,8 +26,11 @@ from category_insights.settings import Settings
 
 
 @st.cache_resource
-def _load_adapters() -> AdapterBundle:
-    return build_adapters(Settings())
+def _load_runtime() -> tuple[AdapterBundle, CompiledStateGraph]:
+    settings = Settings()
+    adapters = build_adapters(settings)
+    handlers = build_default_handlers(adapters.category_resolver_index)
+    return adapters, build_graph(adapters, handlers, settings)
 
 
 def _render_category_sidebar(adapters: AdapterBundle) -> None:
@@ -105,9 +109,7 @@ def main() -> None:
         "missing-category flags — across sites and date ranges."
     )
 
-    adapters = _load_adapters()
-    category_handlers = build_default_handlers(adapters.category_resolver_index)
-    settings = Settings()
+    adapters, graph = _load_runtime()
 
     _render_category_sidebar(adapters)
 
@@ -139,9 +141,7 @@ def main() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            result = answer_question(
-                question, adapters, category_handlers, settings, history=history
-            )
+            result = run_turn(graph, question, history=history)
         st.markdown(result.text)
         chart = _build_chart(result)
         if chart is not None:

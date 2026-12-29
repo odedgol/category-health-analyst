@@ -10,6 +10,12 @@ grounded explanations of *why* a metric moved.
 [`docs/FEATURES.md`](docs/FEATURES.md) for what's built and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for sprint-by-sprint history.
 
+## Engineering walkthrough
+
+- [System design and production trade-offs](docs/SYSTEM_DESIGN.md)
+- [Component review against ten engineering principles](docs/ENGINEERING_REVIEW.md)
+- [Load profiles, measurements and reproduction](benchmarks/README.md)
+
 ## Architecture at a glance
 
 Hexagonal (ports & adapters): a `domain` layer defines the contracts

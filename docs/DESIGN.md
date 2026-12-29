@@ -6,8 +6,9 @@ written after the fact.
 
 ## Reading the question workflow
 
-Start with [answer_question and build_graph](../src/category_insights/agent/graph.py).
-The first is the shared entry point for UI and MCP. The second shows the order of
+Start with [run_turn and build_graph](../src/category_insights/agent/graph.py).
+The UI and MCP compile once per runtime and pass fresh inputs to `run_turn`.
+The one-shot `answer_question` wrapper remains available. The graph shows the order of
 work. The routing functions below it decide whether to clarify or enrich an answer.
 
 ```mermaid

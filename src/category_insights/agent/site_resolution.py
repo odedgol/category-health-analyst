@@ -34,8 +34,8 @@ class LearnedSiteAliases:
         return self._aliases.get(normalized_mention)
 
     def learn(self, normalized_mention: str, site_id: int) -> None:
-        self._aliases[normalized_mention] = site_id
         self._alias_store.save_learned_alias(normalized_mention, site_id)
+        self._aliases[normalized_mention] = site_id
 
 
 class SiteClassification(BaseModel):
@@ -59,20 +59,7 @@ def _build_classification_prompt(mention: str) -> str:
 def resolve_site_with_learning(
     mention: str | None, chat_model: ChatModel, learned_aliases: LearnedSiteAliases
 ) -> int:
-    """Resolve a site mention, falling back to an LLM classification that gets learned.
-
-    1. No mention at all -> `DEFAULT_SITE_ID` (not a resolution failure).
-    2. Matches the static registry (`sites.match_known_site`) -> return it, no LLM call.
-    3. Matches a previously learned alias -> return it, no LLM call.
-    4. Otherwise, ask the LLM to classify it against the known sites. A
-       valid answer is learned (persisted) before being returned, so the
-       same mention never reaches the LLM again. An uncertain answer
-       (`None`, or a `site_id` the LLM invented that isn't actually in
-       the registry — never trusted blindly) falls back to
-       `DEFAULT_SITE_ID` *without* being cached, so a genuinely
-       ambiguous mention gets a fresh chance next time rather than a
-       wrong answer being locked in.
-    """
+    """Try the registry and cache before spending a model call."""
     if mention is None:
         return DEFAULT_SITE_ID
 
@@ -85,13 +72,18 @@ def resolve_site_with_learning(
     if learned is not None:
         return learned
 
+    site_id = _classify_site(mention, chat_model)
+    if site_id is None:
+        return DEFAULT_SITE_ID
+
+    learned_aliases.learn(normalized, site_id)
+    return site_id
+
+
+def _classify_site(mention: str, chat_model: ChatModel) -> int | None:
     structured_model = chat_model.with_structured_output(SiteClassification)
     classification = structured_model.invoke(
         [HumanMessage(content=_build_classification_prompt(mention))]
     )
 
-    if classification.site_id is not None and classification.site_id in SITES_BY_ID:
-        learned_aliases.learn(normalized, classification.site_id)
-        return classification.site_id
-
-    return DEFAULT_SITE_ID
+    return classification.site_id if classification.site_id in SITES_BY_ID else None
