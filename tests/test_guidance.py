@@ -71,7 +71,7 @@ def test_picker_survives_help_and_runs_dates_without_llm(app, fake_chat_model):
     assert not app.exception
     assert "2026-01-08" in app.session_state.messages[-1]["content"]
     assert app.session_state.messages[-1]["chart"][0] == "line"
-    assert fake_chat_model.structured_call_counts[ExtractedFields] == 1
+    assert not fake_chat_model.structured_call_counts
 
 
 def test_help_preserves_pending_confirmation(app, fake_chat_model):
@@ -151,7 +151,7 @@ def test_compare_then_trends_then_investigate(app, fake_chat_model):
     app.chat_input[0].set_value("Investigate").run()
     assert not app.exception
     assert "investigat" in app.session_state.messages[-1]["content"].lower()
-    assert app.session_state.analysis_plan is None
+    assert app.session_state.conversation.draft.analysis == "investigate"
     assert fake_chat_model.structured_call_counts[ExtractedFields] == 1
 
 
@@ -189,15 +189,33 @@ def test_switch_after_real_comparison_and_type_period(app, fake_chat_model, seed
     app.button[0].click().run()
     assert app.session_state.messages[-1]["chart"][0] == "bar"
     app.chat_input[0].set_value("Trends").run()
-    assert app.session_state.analysis_plan.comparison_range is None
-    assert app.session_state.analysis_plan.site_mention == "Germany"
+    assert app.session_state.conversation.draft.comparison_range is None
+    assert app.session_state.conversation.draft.site_mention == "Germany"
     app.chat_input[0].set_value("last 7 days").run()
     kind, frame = app.session_state.messages[-1]["chart"]
     assert kind == "line" and frame.shape == (7, 1)
     app.chat_input[0].set_value("Investigate").run()
+    assert "Which period" in app.session_state.messages[-1]["content"]
+    app.chat_input[0].set_value("last 30 days").run()
     assert "Investigation" in app.session_state.messages[-1]["content"]
-    assert "No clear change" in app.session_state.messages[-1]["content"]
+    assert app.session_state.messages[-1]["chart"][1].shape == (30, 1)
     app.chat_input[0].set_value("Overview").run()
     assert "Image count: 150" in app.session_state.messages[-1]["content"]
     assert fake_chat_model.structured_call_counts[ExtractedFields] == 1
     assert not app.exception
+
+
+def test_navigation_and_reset_preserve_visible_transcript(app, fake_chat_model):
+    app.chat_input[0].set_value("Investigate").run()
+    app.chat_input[0].set_value("Test Category A").run()
+    assert "Which period" in app.session_state.messages[-1]["content"]
+    app.chat_input[0].set_value("last week").run()
+    assert app.session_state.conversation.active.analysis == "investigate"
+    app.chat_input[0].set_value("What about Test Category B?").run()
+    assert "Keep the same" in app.session_state.messages[-1]["content"]
+    app.chat_input[0].set_value("Start over").run()
+    assert not app.exception
+    assert len(app.session_state.messages) == 10
+    assert app.session_state.conversation.active is None
+    assert not app.session_state.conversation.history
+    assert not fake_chat_model.structured_call_counts

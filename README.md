@@ -12,6 +12,8 @@ grounded explanations of *why* a metric moved.
 
 ## Engineering walkthrough
 
+- [Conversation manager, demo and state transitions](docs/CONVERSATIONS.md)
+
 - [System design and production trade-offs](docs/SYSTEM_DESIGN.md)
 - [Component review against ten engineering principles](docs/ENGINEERING_REVIEW.md)
 - [Load profiles, measurements and reproduction](benchmarks/README.md)
@@ -90,7 +92,7 @@ or unfinished analysis available while showing help.
 - A complete request such as “Compare image count for Women's Running Shoes
   in Germany this week vs last week” runs directly.
 
-The picker supplies typed inputs to the same graph. An investigation can look
+The picker supplies typed inputs to the same graph. Guided investigations ask for a period. An investigation can look
 for significant changes and retrieve notes. It cannot prove causation.
 
 **MCP server**, for an external MCP client (Claude Desktop, the MCP
