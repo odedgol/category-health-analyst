@@ -52,6 +52,7 @@ def run_turn(
     pending: PendingCategory | None = None,
     prepared: QueryIntent | None = None,
     subject: Subject | None = None,
+    guided: bool = False,
 ) -> AnswerResult:
     """Reuse the compiled workflow. Each invocation receives fresh conversation state."""
     if is_help(question):
@@ -66,10 +67,12 @@ def run_turn(
             "history": history or [],
             "pending": pending,
             "prepared": prepared,
+            "guided": guided,
         }
     )
     return AnswerResult(
         text=state["answer"],
+        resolved=state.get("intent"),
         showing_help=state.get("showing_help", False),
         plan=state.get("plan"),
         subject=state.get("subject"),

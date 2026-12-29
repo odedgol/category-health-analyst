@@ -1,6 +1,7 @@
 """Extract untrusted fields, then resolve dates and keep only registered metrics."""
 
 from datetime import date
+from typing import Literal
 
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
@@ -17,6 +18,9 @@ from category_insights.metrics import METRICS_BY_KEY
 class ExtractedFields(BaseModel):
     """The LLM's raw read of the question, before date phrases are resolved."""
 
+    action: Literal[
+        "query", "follow_up", "reset", "finish", "new_category", "ambiguous", "cancel", "back"
+    ] = "query"
     analysis: Analysis | None = None
     category_mention: str | None
     site_mention: str | None = None
@@ -32,9 +36,21 @@ def extract_intent(
     now: date,
     history: list[ConversationTurn] | None = None,
 ) -> QueryIntent:
+    fields = read_fields(question, chat_model, now, history)
+    return resolve_intent(fields, question, chat_model, now)
+
+
+def read_fields(
+    question: str, chat_model: ChatModel, now: date, history: list[ConversationTurn] | None = None
+) -> ExtractedFields:
     prompt = build_extraction_prompt(question, now, history or [])
     model = chat_model.with_structured_output(ExtractedFields)
-    fields = model.invoke([HumanMessage(content=prompt)])
+    return model.invoke([HumanMessage(content=prompt)])
+
+
+def resolve_intent(
+    fields: ExtractedFields, question: str, chat_model: ChatModel, now: date
+) -> QueryIntent:
     # History-only callers may recover the subject from the model. Discard
     # obsolete date phrases before attempting date parsing or model fallbacks.
     if request := mode_request(question, now):

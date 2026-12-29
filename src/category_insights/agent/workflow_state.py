@@ -27,6 +27,7 @@ class AnswerResult:
     """Clients can chart the original data without parsing the answer text."""
 
     text: str
+    resolved: QueryIntent | None = None
     subject: Subject | None = None
     showing_help: bool = False
     plan: QueryIntent | None = None
@@ -45,6 +46,7 @@ class AgentState(TypedDict, total=False):
     resumed: bool
     showing_help: bool
     subject: Subject
+    guided: bool
     prepared: QueryIntent | None
     plan: QueryIntent
     raw_question: str
