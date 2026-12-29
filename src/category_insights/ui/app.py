@@ -13,11 +13,14 @@ Streamlit's reruns: it wraps live DB/Chroma/LLM connections, which need to
 survive a rerun unchanged, not be serialized into a data cache.
 """
 
+from datetime import date
+
 import pandas as pd
 import streamlit as st
 from langgraph.graph.state import CompiledStateGraph
 
 from category_insights.agent.category_resolution import build_default_handlers
+from category_insights.agent.follow_up import trend_reply
 from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, build_graph, run_turn
 from category_insights.agent.guidance import capabilities
 from category_insights.bootstrap import AdapterBundle, build_adapters
@@ -55,7 +58,7 @@ def _render_category_sidebar(adapters: AdapterBundle) -> None:
                 "Also known as": [", ".join(category.aliases) for category in categories],
             }
         )
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.dataframe(table, hide_index=True, width="stretch")
 
 
 def _build_chart(result: AnswerResult) -> tuple[str, pd.DataFrame] | None:
@@ -100,7 +103,7 @@ def _render_chart(kind: str, data: pd.DataFrame) -> None:
     if kind == "line":
         st.line_chart(data)
     else:
-        st.bar_chart(data)
+        st.bar_chart(data, stack=False)
 
 
 def _category_actions() -> str | None:
@@ -153,6 +156,8 @@ def main() -> None:
     question = prepared.raw_question if prepared else (typed or reply)
     if not question:
         return
+    if typed and not prepared:
+        prepared = trend_reply(st.session_state.get("analysis_plan"), typed, date.today())
 
     # Captured before appending the new question: the turns that precede it,
     # so a short reply to the assistant's last message (most importantly, a
@@ -168,7 +173,14 @@ def main() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            result = run_turn(graph, question, history=history, pending=pending, prepared=prepared)
+            result = run_turn(
+                graph,
+                question,
+                history=history,
+                pending=pending,
+                prepared=prepared,
+                subject=st.session_state.get("analysis_subject"),
+            )
         if not result.showing_help:
             actions.empty()
         st.markdown(result.text)
@@ -184,6 +196,7 @@ def main() -> None:
         if len(st.session_state.messages) == 2:
             st.rerun()
         return
+    st.session_state.analysis_subject = result.subject
     st.session_state.analysis_plan = result.plan
     st.session_state.pending_category = result.pending
     if result.plan or (result.pending and result.pending.suggestion):

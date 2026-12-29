@@ -128,3 +128,76 @@ def test_guided_compare_uses_previous_period(app, fake_chat_model):
     assert not app.exception
     assert "2026-01-01 to 2026-01-05" in app.session_state.messages[-2]["content"]
     assert app.session_state.messages[-1]["chart"][0] == "bar"
+
+
+def test_compare_then_trends_then_investigate(app, fake_chat_model):
+    # Simulate extraction stubbornly returning the previous comparison on every turn.
+    fake_chat_model.set_structured_response(
+        ExtractedFields,
+        ExtractedFields(
+            analysis="compare",
+            category_mention="Test Category A",
+            metric_keys=["image_count"],
+            date_phrase="this week",
+            comparison_phrase="last week",
+        ),
+    )
+    app.chat_input[0].set_value("Compare Test Category A this week vs last week").run()
+    assert "compare" in app.session_state.messages[-2]["content"].lower()
+    app.chat_input[0].set_value("Trends").run()
+    assert not app.exception
+    assert "Which period" in app.session_state.messages[-1]["content"]
+    assert app.session_state.messages[-1]["chart"] is None
+    app.chat_input[0].set_value("Investigate").run()
+    assert not app.exception
+    assert "investigat" in app.session_state.messages[-1]["content"].lower()
+    assert app.session_state.analysis_plan is None
+    assert fake_chat_model.structured_call_counts[ExtractedFields] == 1
+
+
+def test_switch_after_real_comparison_and_type_period(app, fake_chat_model, seeded_repository):
+    from datetime import timedelta
+
+    from category_insights.domain.models import Category, MetricPoint
+
+    seeded_repository.insert_categories(
+        [Category(category_id=3, name="Women's Running Shoes", aliases=[])]
+    )
+    seeded_repository.insert_metric_points(
+        [
+            MetricPoint(
+                category_id=3,
+                site_id=77,
+                metric_key="image_count",
+                date=date.today() - timedelta(days=day),
+                value=150 - day,
+            )
+            for day in range(60)
+        ]
+    )
+    fake_chat_model.set_structured_response(
+        ExtractedFields,
+        ExtractedFields(
+            analysis="compare",
+            category_mention="Women's Running Shoes",
+            site_mention="Germany",
+            metric_keys=["image_count"],
+        ),
+    )
+    app.chat_input[0].set_value("Compare image count for Women's Running Shoes in Germany").run()
+    app.radio[0].set_value("Last 30 days").run()
+    app.button[0].click().run()
+    assert app.session_state.messages[-1]["chart"][0] == "bar"
+    app.chat_input[0].set_value("Trends").run()
+    assert app.session_state.analysis_plan.comparison_range is None
+    assert app.session_state.analysis_plan.site_mention == "Germany"
+    app.chat_input[0].set_value("last 7 days").run()
+    kind, frame = app.session_state.messages[-1]["chart"]
+    assert kind == "line" and frame.shape == (7, 1)
+    app.chat_input[0].set_value("Investigate").run()
+    assert "Investigation" in app.session_state.messages[-1]["content"]
+    assert "No clear change" in app.session_state.messages[-1]["content"]
+    app.chat_input[0].set_value("Overview").run()
+    assert "Image count: 150" in app.session_state.messages[-1]["content"]
+    assert fake_chat_model.structured_call_counts[ExtractedFields] == 1
+    assert not app.exception

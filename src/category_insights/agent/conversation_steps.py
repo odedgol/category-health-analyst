@@ -19,7 +19,7 @@ class QuestionSteps:
 
     def extract_intent(self, state: AgentState) -> AgentState:
         if prepared := state.get("prepared"):
-            return {"intent": prepared}
+            return {"intent": prepared, "raw_question": prepared.raw_question}
         history = state.get("history", [])
         pending = state.get("pending")
         if (
@@ -77,7 +77,14 @@ class AnswerSteps:
     def format_answer(self, state: AgentState) -> AgentState:
         notes = answer_formatting.format_notes(state.get("notes", []))
         answer = answer_formatting.format_answer(state["data_lines"], notes)
-        if state.get("resumed"):
+        if state["intent"].analysis == "investigate":
+            if summary := state.get("investigation_summary"):
+                answer = f"{summary}\n\n{answer}"
+            scope = state["subject"]
+            answer = f"**Investigation · {scope.category} · {scope.market}**\n\n{answer}"
+            if not notes:
+                answer += "\n\nNo matching analyst notes were found. The cause is unverified."
+        elif state.get("resumed"):
             answer = f"{state['category_match'].name} — {answer}"
         return {"answer": answer}
 

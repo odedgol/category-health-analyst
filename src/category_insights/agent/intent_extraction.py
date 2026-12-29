@@ -6,6 +6,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from category_insights.agent.date_ranges import resolve_date_range
+from category_insights.agent.follow_up import mode_request
 from category_insights.agent.intent_prompt import ConversationTurn as ConversationTurn
 from category_insights.agent.intent_prompt import build_extraction_prompt
 from category_insights.domain.models import Analysis, DateRange, QueryIntent
@@ -34,6 +35,19 @@ def extract_intent(
     prompt = build_extraction_prompt(question, now, history or [])
     model = chat_model.with_structured_output(ExtractedFields)
     fields = model.invoke([HumanMessage(content=prompt)])
+    # History-only callers may recover the subject from the model. Discard
+    # obsolete date phrases before attempting date parsing or model fallbacks.
+    if request := mode_request(question, now):
+        mode, period = request
+        return QueryIntent(
+            analysis=mode,
+            category_mention=fields.category_mention,
+            site_mention=fields.site_mention,
+            metric_keys=[key for key in fields.metric_keys if key in METRICS_BY_KEY],
+            date_range=period,
+            wants_explanation=mode == "investigate",
+            raw_question=question,
+        )
     if fields.analysis == "help":
         return QueryIntent(analysis="help", category_mention=None, raw_question=question)
     return _resolve_fields(fields, question, chat_model, now)

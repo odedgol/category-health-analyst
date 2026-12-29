@@ -4,10 +4,12 @@ from dataclasses import dataclass
 
 from category_insights.agent.category_resolution import CategoryResolutionHandler, resolve_category
 from category_insights.agent.confirmation import PendingCategory, prompt
+from category_insights.agent.follow_up import Subject
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.agent.workflow_state import AgentState
 from category_insights.domain.models import Category, CategoryMatch
 from category_insights.domain.ports import MetricsRepository
+from category_insights.sites import SITES_BY_ID
 
 _MISSING = "Which category are you asking about?"
 _UNKNOWN = "I don't recognize a category called "
@@ -44,7 +46,10 @@ class CategoryStep:
                 "clarification": prompt(match.name),
                 "next_pending": PendingCategory(state["intent"], state["site_id"], match),
             }
-        return {"category_match": match}
+        subject = Subject(
+            match.name, SITES_BY_ID[state["site_id"]].name, tuple(state["intent"].metric_keys)
+        )
+        return {"category_match": match, "subject": subject}
 
     def _match(
         self, mention: str, categories: list[Category], state: AgentState

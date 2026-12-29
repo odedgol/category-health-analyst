@@ -5,6 +5,7 @@ from datetime import date
 from typing import TypedDict
 
 from category_insights.agent.confirmation import PendingCategory
+from category_insights.agent.follow_up import Subject
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.domain.models import (
     CategoryMatch,
@@ -26,6 +27,7 @@ class AnswerResult:
     """Clients can chart the original data without parsing the answer text."""
 
     text: str
+    subject: Subject | None = None
     showing_help: bool = False
     plan: QueryIntent | None = None
     metric_series: dict[str, list[MetricPoint]] = field(default_factory=dict)
@@ -42,6 +44,7 @@ class AgentState(TypedDict, total=False):
     next_pending: PendingCategory
     resumed: bool
     showing_help: bool
+    subject: Subject
     prepared: QueryIntent | None
     plan: QueryIntent
     raw_question: str
@@ -51,6 +54,7 @@ class AgentState(TypedDict, total=False):
     site_id: int
     category_match: CategoryMatch
     clarification: str
+    investigation_summary: str
     data_lines: list[str]
     metric_series: dict[str, list[MetricPoint]]
     comparisons: list[PeriodComparison]

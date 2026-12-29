@@ -444,3 +444,21 @@ point in `tests/test_mcp_agent_entrypoint.py`.
   situation. A narrow, code-level fallback beats a wider prompt change
   when the failure is really "trust the model less here," not "phrase
   the instruction better."
+
+### Switching analysis in the same chat
+
+Streamlit keeps the resolved category, market and selected metric keys in
+session state. It never shares the selection through the cached graph.
+A standalone mode command creates a new query from that subject. Old dates,
+comparison fields and explanation flags do not carry across modes.
+A pending category confirmation takes precedence.
+
+- **Trends** asks for a period. Choose dates or type “last 7 days”.
+- **Compare** opens a new comparison. Bars show periods side by side.
+- **Investigate** starts change detection and evidence retrieval. If no change
+  point qualifies, the answer labels the fallback snapshot explicitly.
+- **Overview** reads the latest snapshot for the selected metrics.
+
+Text-only callers without a saved subject still need history for extraction.
+Explicit mode requests override stale model dates before any date parsing.
+See tests/test_guidance.py for the comparison → trends → investigation replay.

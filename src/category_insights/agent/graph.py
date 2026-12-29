@@ -11,6 +11,7 @@ from category_insights.agent.category_step import CategoryStep
 from category_insights.agent.change_step import ChangeStep
 from category_insights.agent.confirmation import PendingCategory
 from category_insights.agent.conversation_steps import AnswerSteps, QuestionSteps
+from category_insights.agent.follow_up import Subject, mode_request, switch_analysis
 from category_insights.agent.guidance import capabilities, is_help
 from category_insights.agent.intent_extraction import ConversationTurn
 from category_insights.agent.metric_step import MetricStep
@@ -50,14 +51,18 @@ def run_turn(
     history: list[ConversationTurn] | None = None,
     pending: PendingCategory | None = None,
     prepared: QueryIntent | None = None,
+    subject: Subject | None = None,
 ) -> AnswerResult:
     """Reuse the compiled workflow. Each invocation receives fresh conversation state."""
     if is_help(question):
         return AnswerResult(text=capabilities(), pending=pending, showing_help=True)
+    today = now or date.today()
+    if subject and not pending and not prepared and (request := mode_request(question, today)):
+        prepared = switch_analysis(subject, *request)
     state = graph.invoke(
         {
             "raw_question": question,
-            "now": now or date.today(),
+            "now": today,
             "history": history or [],
             "pending": pending,
             "prepared": prepared,
@@ -67,6 +72,7 @@ def run_turn(
         text=state["answer"],
         showing_help=state.get("showing_help", False),
         plan=state.get("plan"),
+        subject=state.get("subject"),
         pending=state.get("next_pending"),
         metric_series=state.get("metric_series", {}),
         comparisons=state.get("comparisons", []),

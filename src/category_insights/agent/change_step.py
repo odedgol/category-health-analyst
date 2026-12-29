@@ -26,6 +26,11 @@ class ChangeStep:
         candidates = self._find_changes(state)
         dates = {day for days in candidates.values() for day in days}
         if not dates:
+            if intent.analysis == "investigate":
+                return {
+                    "investigation_summary": "No clear change point found in the available "
+                    "data for the last 150 days. Showing the latest snapshot."
+                }
             return {}
         if len(dates) > 1:
             return {"clarification": _ask_which_change(candidates)}
