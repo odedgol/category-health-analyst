@@ -48,6 +48,10 @@ cp .env.example .env
 everything else (DB path, resolution/similarity thresholds, mock-data
 seed) has a workable default.
 
+Chat and Chroma share `OPENAI_API_KEY`. Run from the repository root. The shell
+value takes precedence over `.env`. Restart the process after changing the key.
+Existing indexes can be reopened without a reset or a separate Chroma key.
+
 ## Seed the mock data
 
 Two independent seed steps — the metrics warehouse and the notes vector

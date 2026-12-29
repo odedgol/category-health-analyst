@@ -22,7 +22,7 @@ from category_insights.agent.graph import HISTORY_MESSAGE_LIMIT, AnswerResult, b
 from category_insights.bootstrap import AdapterBundle, build_adapters
 from category_insights.mcp_server.tools import ListCategoriesCommand, ListCategoriesInput
 from category_insights.metrics import get_metric
-from category_insights.settings import Settings
+from category_insights.settings import ConfigurationError, Settings
 
 
 @st.cache_resource
@@ -109,7 +109,11 @@ def main() -> None:
         "missing-category flags — across sites and date ranges."
     )
 
-    adapters, graph = _load_runtime()
+    try:
+        adapters, graph = _load_runtime()
+    except ConfigurationError as error:
+        st.error(str(error))
+        st.stop()
 
     _render_category_sidebar(adapters)
 

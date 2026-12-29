@@ -40,8 +40,8 @@ class AdapterBundle:
 
 
 def build_adapters(settings: Settings) -> AdapterBundle:
-    repository = DuckDbRepository(connect(settings.category_insights_db_path))
     notes, categories = _build_search(settings)
+    repository = DuckDbRepository(connect(settings.category_insights_db_path))
     categories.index(repository.list_categories())
     return AdapterBundle(
         repository=repository,

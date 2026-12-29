@@ -32,8 +32,9 @@ class EmbeddingProvider:
         self._settings = settings
 
     def get(self) -> EmbeddingFunction:
+        self._settings.configure_embedding_environment()
         return embedding_functions.OpenAIEmbeddingFunction(
-            api_key=self._settings.openai_api_key,
+            api_key_env_var="OPENAI_API_KEY",
             model_name=self._settings.openai_embedding_model,
         )
 
