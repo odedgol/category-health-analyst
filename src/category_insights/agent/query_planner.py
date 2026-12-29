@@ -9,7 +9,13 @@ def plan_query(state: AgentState) -> AgentState:
     has_period = intent.date_range or intent.comparison_range
     name = state["category_match"].name
     if intent.analysis == "compare" and not (intent.date_range and intent.comparison_range):
-        question = "Which two periods should I compare?"
+        question = (
+            "Which period should I compare it with?"
+            if has_period
+            else "Which two periods should I compare?"
+        )
+    elif state.get("guided") and intent.analysis == "investigate" and not has_period:
+        question = "Which period should I investigate?"
     elif intent.analysis == "trends" and not has_period:
         question = "Which period should I chart?"
     elif (

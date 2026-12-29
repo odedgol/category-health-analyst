@@ -20,9 +20,11 @@ def _custom_range(label: str, initial: DateRange) -> DateRange | None:
     return DateRange(start=dates[0], end=dates[1])
 
 
-def _period(initial: DateRange | None) -> DateRange | None:
+def _period(initial: DateRange | None, revision: int) -> DateRange | None:
     options = ["Last 7 days", "Last 30 days", "Last 90 days", "Custom dates"]
-    choice = st.radio("Period", options, index=3 if initial else 0, horizontal=True)
+    choice = st.radio(
+        "Period", options, key=f"period-{revision}", index=3 if initial else 0, horizontal=True
+    )
     today = date.today()
     if choice != options[-1]:
         return parse_known_phrase(choice.lower(), today)
@@ -38,30 +40,37 @@ def _baseline(current: DateRange) -> DateRange | None:
     return prior
 
 
-def analysis_picker(plan: QueryIntent) -> QueryIntent | None:
-    modes = [plan.analysis] if plan.analysis in ("trends", "compare") else _MODES
+def analysis_picker(plan: QueryIntent, revision: int) -> QueryIntent | None:
+    modes = [plan.analysis] if plan.analysis in ("trends", "compare", "investigate") else _MODES
     mode = (
         modes[0]
         if len(modes) == 1
-        else st.radio("Analysis", modes, format_func=str.title, horizontal=True)
+        else st.radio(
+            "Analysis", modes, key=f"analysis-{revision}", format_func=str.title, horizontal=True
+        )
     )
     markets = [s.name for s in SITES]
-    site = st.selectbox("Market", markets, index=markets.index(plan.site_mention))
+    site = st.selectbox(
+        "Market", markets, key=f"market-{revision}", index=markets.index(plan.site_mention)
+    )
     metrics = st.multiselect(
         "Metrics",
         [m.key for m in METRICS],
         default=plan.metric_keys,
+        key=f"metrics-{revision}",
         format_func=lambda k: get_metric(k).display_name,
         placeholder="All metrics",
     )
     current = baseline = None
-    if mode in ("trends", "compare"):
-        current = _period(plan.date_range or plan.comparison_range)
+    if mode in ("trends", "compare", "investigate"):
+        current = _period(plan.date_range or plan.comparison_range, revision)
         if current and mode == "compare":
             baseline = _baseline(current)
     if mode == "investigate":
-        st.caption("Look for notable changes in the past 150 days and check available notes.")
-    ready = mode not in ("trends", "compare") or (current and (mode != "compare" or baseline))
+        st.caption("Review metric changes and available notes for the selected period.")
+    ready = mode not in ("trends", "compare", "investigate") or (
+        current and (mode != "compare" or baseline)
+    )
     if not st.button("Run analysis", type="primary", disabled=not ready):
         return None
     names = ", ".join(get_metric(k).display_name for k in metrics) or "All metrics"

@@ -76,7 +76,7 @@ def seed(connection):
 
 
 @contextmanager
-def workload(mode: str, delay_ms: float):
+def offline_runtime(delay_ms: float):
     with duckdb.connect(":memory:", config={"threads": 1}) as connection:
         repo = seed(connection)
         model = ScriptedModel(delay_ms)
@@ -89,6 +89,13 @@ def workload(mode: str, delay_ms: float):
         )
         handlers = build_default_handlers(adapters.category_resolver_index)
         settings = Settings(_env_file=None, category_insights_unexpected_delta_threshold=10)
+        yield adapters, handlers, settings
+
+
+@contextmanager
+def workload(mode: str, delay_ms: float):
+    with offline_runtime(delay_ms) as (adapters, handlers, settings):
+        model = adapters.chat_model
         graph = build_graph(adapters, handlers, settings) if mode == "reuse" else None
 
         def run(case: str) -> bool:
